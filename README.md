@@ -37,8 +37,7 @@ emg_cpp20/
 ├── tests/
 │   └── test_analysis.cpp     # Unit test suite verifying core algorithms
 ├── tools/
-│   ├── compare_csv.py        # Automated numerical validation between Python and C++ CSVs
-│   └── benchmark_python.py   # High-resolution benchmark script for Python execution time
+│   └── compare_csv.py        # Automated numerical validation between Python and C++ CSVs
 └── data/                     # Dataset (EDF recordings, TXT staging, and reference CSVs)
 ```
 

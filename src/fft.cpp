@@ -19,12 +19,19 @@ using Spectrum = std::complex<double>;
 const pocketfft::stride_t real_stride{sizeof(double)};
 const pocketfft::stride_t complex_stride{sizeof(Spectrum)};
 
-inline void real_fft(const double* samples, std::size_t length, Spectrum* spectrum) {
+/**
+ * @brief Oblicza jednowymiarową transformatę rzeczywistą FFT (r2c) za pomocą PocketFFT.
+ *
+ * @param samples Wskaźnik na bufor próbek rzeczywistych wejścia.
+ * @param length Liczba próbek wejściowych.
+ * @param[out] spectrum Bufor wyjściowy widma zespolonego o rozmiarze co najmniej `length / 2 + 1`.
+ */
+void real_fft(const double* samples, std::size_t length, Spectrum* spectrum) {
     pocketfft::r2c({length}, real_stride, complex_stride, 0,
                    pocketfft::FORWARD, samples, spectrum, 1.0);
 }
 
-} // namespace
+}
 
 std::vector<double> resample_fft(std::vector<double> samples, double ratio, bool auto_pad) {
     const std::size_t length = samples.size();
@@ -32,7 +39,6 @@ std::vector<double> resample_fft(std::vector<double> samples, double ratio, bool
         return samples;
     }
 
-    // nearbyint matches Python's round-to-even convention
     const auto scaled = [ratio](std::size_t count) {
         return static_cast<std::size_t>(std::nearbyint(ratio * static_cast<double>(count)));
     };
@@ -50,7 +56,6 @@ std::vector<double> resample_fft(std::vector<double> samples, double ratio, bool
         left = (padded_length - length) / 2;
         const std::size_t right = padded_length - length - left;
 
-        // Odd reflection padding matching MNE/scipy
         std::vector<double> padded(padded_length);
         std::copy_n(samples.data(), length, padded.data() + left);
         for (std::size_t i = 1; i <= std::min(left, length - 1); ++i) {
@@ -67,12 +72,11 @@ std::vector<double> resample_fft(std::vector<double> samples, double ratio, bool
     std::vector<Spectrum> spectrum(input_length / 2 + 1);
 
     real_fft(samples.data(), input_length, spectrum.data());
-    std::vector<double>().swap(samples); // release input buffer before allocating output
+    std::vector<double>().swap(samples);
 
     spectrum.resize(output_length / 2 + 1);
     const std::size_t shared_length = std::min(input_length, output_length);
 
-    // Nyquist bin represents one frequency in the shorter transform and two in the longer one
     if (shared_length % 2 == 0 && input_length != output_length) {
         spectrum[shared_length / 2] *= (output_length < input_length ? 2.0 : 0.5);
     }
@@ -130,4 +134,4 @@ double median_frequency(std::span<const double> window) {
     return nan;
 }
 
-} // namespace emg
+}

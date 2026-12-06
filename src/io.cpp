@@ -17,6 +17,7 @@ namespace fs = std::filesystem;
 namespace emg {
 namespace {
 
+/// @brief Usuwa początkowe i końcowe białe znaki z widoku napisu.
 std::string_view trim(std::string_view value) noexcept {
     constexpr std::string_view whitespace = " \t\r\n\v\f";
     const auto first = value.find_first_not_of(whitespace);
@@ -24,6 +25,13 @@ std::string_view trim(std::string_view value) noexcept {
     return value.substr(first, value.find_last_not_of(whitespace) - first + 1);
 }
 
+/**
+ * @brief Dzieli napis względem pojedynczego znaku separatora i przycina białe znaki pól.
+ *
+ * @param value Napis wejściowy.
+ * @param separator Znak rozdzielający pola.
+ * @return Wektor przyciętych pól.
+ */
 std::vector<std::string_view> split(std::string_view value, char separator) {
     std::vector<std::string_view> fields;
     auto end = value.find(separator);
@@ -36,6 +44,14 @@ std::vector<std::string_view> split(std::string_view value, char separator) {
     return fields;
 }
 
+/**
+ * @brief Konwertuje zapis godziny w formacie `HH<sep>MM<sep>SS` na liczbę sekund od północy.
+ *
+ * @param time Napis ze znacznikiem czasu.
+ * @param separator Znak oddzielający godziny, minuty i sekundy (np. `.` w EDF lub `:` w TXT).
+ * @return Liczba sekund od północy z zakresu `[0, 86399]`.
+ * @throws std::runtime_error Gdy format czasu jest niepoprawny lub wartości są poza zakresem.
+ */
 int clock_seconds(std::string_view time, char separator) {
     const auto fields = split(time, separator);
     if (fields.size() != 3) {
@@ -51,6 +67,7 @@ int clock_seconds(std::string_view time, char separator) {
     return hours * 3600 + minutes * 60 + seconds;
 }
 
+/// @brief Zamienia wielkie litery ASCII na małe.
 std::string lowercase_ascii(std::string value) {
     for (char& c : value) {
         if (c >= 'A' && c <= 'Z') {
@@ -60,20 +77,37 @@ std::string lowercase_ascii(std::string value) {
     return value;
 }
 
+/**
+ * @brief Odczytuje dokładnie zadaną liczbę bajtów ze strumienia binarnego EDF.
+ *
+ * @param input Strumień wejściowy.
+ * @param[out] destination Docelowy bufor pamięci.
+ * @param bytes Liczba bajtów do odczytania.
+ * @throws std::runtime_error Gdy strumień zakończy się przed odczytaniem wszystkich bajtów.
+ */
 void read_exact(std::istream& input, char* destination, std::size_t bytes) {
     if (!input.read(destination, static_cast<std::streamsize>(bytes))) {
         throw std::runtime_error("Nieoczekiwany koniec pliku EDF");
     }
 }
 
+/**
+ * @brief Metadane pojedynczego kanału odczytane z nagłówka pliku EDF.
+ */
 struct Channel {
-    std::string name;
-    std::size_t samples = 0;
-    std::size_t byte_offset = 0;
-    double eff_scale = 1.0;
-    double eff_offset = 0.0;
+    std::string name;            ///< Nazwa kanału zapisana małymi literami ASCII.
+    std::size_t samples = 0;     ///< Liczba próbek kanału w pojedynczym rekordzie danych.
+    std::size_t byte_offset = 0; ///< Przesunięcie bajtowe kanału wewnątrz rekordu danych.
+    double eff_scale = 1.0;      ///< Łączny współczynnik skalowania wartości cyfrowej na wolty.
+    double eff_offset = 0.0;     ///< Łączne przesunięcie (offset) przeliczenia na wolty.
 };
 
+/**
+ * @brief Zwraca mnożnik konwersji jednostki fizycznej EDF na wolty.
+ *
+ * @param unit Etykieta jednostki z nagłówka kanału (np. `uV`, `mV`, `V` lub pusta).
+ * @return Wartość mnożnika (`1e-6` dla mikrowoltów, `1e-3` dla miliwoltów, `1.0` w przeciwnym razie).
+ */
 double volts_per_unit(std::string_view unit) noexcept {
     if (unit == "uV" || unit == "UV" || unit == "\xb5V" || unit == "\xc2\xb5V" ||
         unit == "\xce\xbcV" || unit == "\x83\xcaV") {
@@ -86,6 +120,13 @@ double volts_per_unit(std::string_view unit) noexcept {
     return 1.0;
 }
 
+/**
+ * @brief Rozpakowuje 16-bitowe próbki kanału z rekordu EDF i przelicza je na wartości fizyczne [V].
+ *
+ * @param record Wskaźnik na początek bufora binarnego rekordu EDF.
+ * @param channel Metadane odczytywanego kanału.
+ * @param[out] output Bufor docelowy o rozmiarze co najmniej `channel.samples`.
+ */
 void read_channel(const char* record, const Channel& channel, double* output) {
     const auto* bytes = record + channel.byte_offset;
     const double eff_scale = channel.eff_scale;
@@ -98,7 +139,7 @@ void read_channel(const char* record, const Channel& channel, double* output) {
     }
 }
 
-} // namespace
+}
 
 Recording load_recording(const fs::path& path) {
     std::ifstream input(path, std::ios::binary);
@@ -178,9 +219,6 @@ Recording load_recording(const fs::path& path) {
     if (!first) {
         first = find_channel("chin1", false);
         second = find_channel("chin2", false);
-        if (!first || !second) {
-            throw std::runtime_error("Nie odnaleziono kanałów EMG ani CHIN1/CHIN2 w pliku: " + path.string());
-        }
     }
 
     const auto file_bytes = fs::file_size(path);
@@ -189,8 +227,7 @@ Recording load_recording(const fs::path& path) {
         throw std::runtime_error("Nieprawidłowy rozmiar danych pliku EDF: " + path.string());
     }
 
-    // Derived from file size to support headers with num_records == -1 (e.g. n13.edf)
-    const auto records = static_cast<std::size_t>((file_bytes - header_bytes) / record_bytes);
+    const auto records = (file_bytes - header_bytes) / record_bytes;
     std::vector<double> first_signal(records * first->samples);
     std::vector<double> second_signal(second ? records * second->samples : 0);
 
@@ -209,7 +246,6 @@ Recording load_recording(const fs::path& path) {
         }
     }
 
-    // Upsample to the file's max rate first, then to 128 Hz to match MNE's read_raw_edf + resample
     const auto at_target_rate = [&](std::vector<double> signal, const Channel& channel) {
         if (max_samples != channel.samples) {
             signal = resample_fft(std::move(signal), static_cast<double>(max_samples) / channel.samples, false);
@@ -226,7 +262,7 @@ Recording load_recording(const fs::path& path) {
     }
 
     for (double& sample : emg) {
-        sample = std::abs(sample) * 1e6; // rectify and convert V -> uV
+        sample = std::abs(sample) * 1e6;
     }
 
     return {std::move(emg), start_seconds};
@@ -307,4 +343,4 @@ void write_csv_row(std::ostream& out, std::string_view id,
     out << '\n';
 }
 
-} // namespace emg
+}

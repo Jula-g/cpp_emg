@@ -19,11 +19,27 @@ namespace fs = std::filesystem;
 
 namespace {
 
+/**
+ * @brief Opis pojedynczego zadania przetwarzania danych uczestnika.
+ */
 struct SubjectTask {
-    const char* id;
-    const char* group;
+    const char* id;    ///< Identyfikator badanego (baza nazw plików `.edf` i `.txt`).
+    const char* group; ///< Nazwa grupy badawczej zapisywana w pliku CSV.
 };
 
+/**
+ * @brief Funkcja robocza wątku pobierająca i przetwarzająca zadania z kolejki atomowej.
+ *
+ * Dla każdego zadania wczytuje plik `.edf`, wykonuje analizę ogólną EMG, a następnie
+ * opcjonalnie wczytuje plik `.txt` i oblicza metryki snu.
+ *
+ * @param directory Katalog z plikami wejściowymi `.edf` oraz `.txt`.
+ * @param tasks Lista zadań uczestników do przetworzenia.
+ * @param task_counter Wspólny licznik atomowy indeksów kolejnych zadań.
+ * @param[out] results Bufor wynikowy indeksowany zgodnie z @p tasks.
+ * @param[out] success Flagi powodzenia przetwarzania dla każdego zadania (`1` = sukces).
+ * @param print_mutex Muteks synchronizujący wpisy na standardowe wyjście i wyjście błędów.
+ */
 void run_worker(const fs::path& directory,
                 const std::vector<SubjectTask>& tasks,
                 std::atomic<std::size_t>& task_counter,
@@ -48,7 +64,7 @@ void run_worker(const fs::path& directory,
                 const auto stages = emg::load_sleep_stages(txt_path);
                 emg::analyze_sleep(recording, stages, res);
             } catch (const std::exception& sleep_err) {
-                std::lock_guard<std::mutex> lock(print_mutex);
+                std::lock_guard lock(print_mutex);
                 std::cerr << "OSTRZEŻENIE " << task.id << ": pominięto analizę snu: " << sleep_err.what() << '\n';
             }
 
@@ -66,6 +82,14 @@ void run_worker(const fs::path& directory,
     }
 }
 
+/**
+ * @brief Uruchamia wielowątkowe przetwarzanie wszystkich uczestników i zapisuje wyniki do CSV.
+ *
+ * @param argc Liczba argumentów wywołania programu (do walidacji składni).
+ * @param directory Katalog zawierający pliki danych `.edf` i `.txt`.
+ * @param output Ścieżka docelowego pliku wynikowego CSV.
+ * @return Kod wyjścia (`0`, gdy przetworzono wszystkie zadania; `1` w przypadku błędu lub braków).
+ */
 int run(int argc, const fs::path& directory, const fs::path& output) {
     if (argc > 3) {
         std::cerr << "Sposób użycia: emg [katalog_danych [wyniki.csv]]\n";
@@ -151,8 +175,17 @@ int run(int argc, const fs::path& directory, const fs::path& output) {
     return rows_written == total_tasks ? 0 : 1;
 }
 
-} // namespace
+} 
 
+/**
+ * @brief Punkt wejścia aplikacji analizy sygnałów EMG.
+ *
+ * Składnia: `emg [katalog_danych [wyniki.csv]]`.
+ *
+ * @param argc Liczba argumentów wiersza poleceń.
+ * @param argv Tablica argumentów wiersza poleceń.
+ * @return Kod wyjścia programu (`0` przy powodzeniu, `1` przy błędzie).
+ */
 int main(int argc, char* argv[]) {
     try {
         const fs::path directory = argc >= 2 ? fs::path(argv[1]) : fs::current_path();

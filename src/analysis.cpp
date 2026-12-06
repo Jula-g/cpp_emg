@@ -10,10 +10,14 @@
 namespace emg {
 namespace {
 
+/**
+ * @brief Akumulator średniej arytmetycznej pomijający wartości `NaN`.
+ */
 struct Mean {
-    double sum = 0.0;
-    std::size_t count = 0;
+    double sum = 0.0;      ///< Suma dodanych wartości skończonych/nie-NaN.
+    std::size_t count = 0; ///< Liczba zliczonych wartości.
 
+    /// @brief Dodaje wartość do średniej, jeśli nie jest `NaN`.
     void add(double value) noexcept {
         if (!std::isnan(value)) {
             sum += value;
@@ -21,19 +25,26 @@ struct Mean {
         }
     }
 
+    /// @brief Zwraca obliczoną średnią lub @ref nan przy braku danych.
     double value() const noexcept {
         return count == 0 ? nan : sum / static_cast<double>(count);
     }
 };
 
+/**
+ * @brief Bufor roboczy wielokrotnego użytku (per wątek) dla obliczania entropii próbkowej.
+ *
+ * Przechowuje indeksy sortowania oraz posortowane trójki kolejnych próbek, aby uniknąć
+ * ponownych alokacji sterty pomiędzy kolejnymi oknami.
+ */
 struct EntropyWorkspace {
-    std::vector<std::size_t> order;
-    std::vector<double> sorted_a;
-    std::vector<double> sorted_b;
-    std::vector<double> sorted_c;
+    std::vector<std::size_t> order; ///< Indeksy wektora wejściowego posortowane po pierwszej próbce.
+    std::vector<double> sorted_a;   ///< Pierwsze elementy trójek w kolejności posortowanej.
+    std::vector<double> sorted_b;   ///< Drugie elementy trójek w kolejności posortowanej.
+    std::vector<double> sorted_c;   ///< Trzecie elementy trójek w kolejności posortowanej.
 };
 
-} // namespace
+}
 
 double rms(std::span<const double> x) {
     if (x.empty()) return nan;
@@ -62,7 +73,6 @@ double sample_entropy(std::span<const double> x) {
 
     const std::size_t count = length - 2;
 
-    // Reused per thread to avoid heap allocations across sliding windows
     thread_local EntropyWorkspace ws;
     ws.order.resize(count);
     std::iota(ws.order.begin(), ws.order.end(), std::size_t{0});
@@ -94,7 +104,6 @@ double sample_entropy(std::span<const double> x) {
         const std::size_t remaining = count - (i + 1);
 
         for (std::size_t j = 0; j < remaining; ++j) {
-            // sorted_a is non-decreasing, so >= tolerance ends the search for this i
             if (ptr_a[j] - a_i >= tolerance) {
                 break;
             }
@@ -135,7 +144,7 @@ void analyze_sleep(const Recording& recording, std::span<const SleepEpoch> epoch
     const int first_time = epochs.front().clock_seconds;
     int offset_seconds = first_time - recording.start_seconds;
     if (offset_seconds < 0) {
-        offset_seconds += day_seconds; // midnight wrap
+        offset_seconds += day_seconds;
     }
 
     const auto offset = std::min(recording.signal.size(),
@@ -149,7 +158,7 @@ void analyze_sleep(const Recording& recording, std::span<const SleepEpoch> epoch
         if (stage == Stage::wake) {
             continue;
         }
-        const std::span<const double> epoch{recording.signal.data() + offset + i * epoch_length, epoch_length};
+        const std::span epoch{recording.signal.data() + offset + i * epoch_length, epoch_length};
         auto& rms_target = (stage == Stage::rem) ? rem_rms : nrem_rms;
         auto& entropy_target = (stage == Stage::rem) ? rem_entropy : nrem_entropy;
         rms_target.add(rms(epoch));
@@ -173,9 +182,9 @@ void analyze_sleep(const Recording& recording, std::span<const SleepEpoch> epoch
 
     int duration = epochs.back().clock_seconds - first_time;
     if (duration < 0) {
-        duration += day_seconds; // midnight wrap
+        duration += day_seconds;
     }
-    duration += epoch_seconds; // include duration of the last epoch
+    duration += epoch_seconds;
 
     const double percent_per_epoch = 100.0 * epoch_seconds / duration;
     results.sleep_efficiency = 100.0 * (rem + nrem) / epochs.size();
@@ -185,4 +194,4 @@ void analyze_sleep(const Recording& recording, std::span<const SleepEpoch> epoch
     results.wake_percent = wake * percent_per_epoch;
 }
 
-} // namespace emg
+}
