@@ -22,7 +22,6 @@ This project translates and optimizes the Python analysis pipeline ([data/EMG.py
 emg_cpp20/
 ├── CMakeLists.txt            # CMake build configuration
 ├── README.md                 # Project documentation
-├── AGENTS.md                 # Project rules and context specification
 ├── include/
 │   └── emg/
 │       ├── types.hpp         # Domain data types, constants, and stage classifications
@@ -34,8 +33,6 @@ emg_cpp20/
 │   ├── fft.cpp               # PocketFFT integration, signal resampling, and windowing
 │   ├── analysis.cpp          # RMS, Sample Entropy, and sleep architecture calculations
 │   └── main.cpp              # Multithreaded command-line entry point
-├── tests/
-│   └── test_analysis.cpp     # Unit test suite verifying core algorithms
 ├── tools/
 │   └── compare_csv.py        # Automated numerical validation between Python and C++ CSVs
 └── data/                     # Dataset (EDF recordings, TXT staging, and reference CSVs)
